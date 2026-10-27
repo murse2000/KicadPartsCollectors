@@ -234,7 +234,12 @@ def import_easyeda_component(lcsc_id: str, library_root: Path) -> list[InstallIt
 
     easyeda_symbol = EasyedaSymbolImporter(easyeda_cp_cad_data=cad_data).get_symbol()
     easyeda_footprint = EasyedaFootprintImporter(easyeda_cp_cad_data=cad_data).get_footprint()
-    footprint_path = footprint_library / f"{easyeda_footprint.info.name}.kicad_mod"
+    symbol_name = easyeda_symbol.info.name
+    easyeda_symbol.info.package = symbol_name
+    easyeda_footprint.info.name = symbol_name
+    if easyeda_footprint.model_3d:
+        easyeda_footprint.model_3d.name = symbol_name
+    footprint_path = footprint_library / f"{symbol_name}.kicad_mod"
     footprint_exists = footprint_path.exists()
 
     symbol_exporter = ExporterSymbolKicad(
@@ -257,10 +262,12 @@ def import_easyeda_component(lcsc_id: str, library_root: Path) -> list[InstallIt
             api=api,
         ).output,
     )
+    if model_exporter.output:
+        model_exporter.output.name = symbol_name
     if model_exporter.output and model_exporter.export(output_dir=str(model_directory), overwrite=False):
-        model_items.append(InstallItem(lcsc_id, model_directory / f"{model_exporter.output.name}.wrl", "3d_model"))
+        model_items.append(InstallItem(lcsc_id, model_directory / f"{symbol_name}.wrl", "3d_model"))
         if model_exporter.output_step:
-            model_items.append(InstallItem(lcsc_id, model_directory / f"{model_exporter.output.name}.step", "3d_model"))
+            model_items.append(InstallItem(lcsc_id, model_directory / f"{symbol_name}.step", "3d_model"))
 
     if not footprint_exists:
         ExporterFootprintKicad(footprint=easyeda_footprint).export(

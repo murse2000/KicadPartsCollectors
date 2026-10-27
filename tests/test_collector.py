@@ -4,6 +4,8 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import kicad_parts_collectors.collector as collector
 from kicad_parts_collectors.collector import (
@@ -70,6 +72,62 @@ def module_text(model_name: str) -> str:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_easyeda_assets_use_symbol_name_for_footprint_and_models(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            library_root = Path(temp_dir) / "library"
+            library_root.mkdir()
+            symbol = SimpleNamespace(info=SimpleNamespace(name="CanonicalPart", package="DifferentFootprint"))
+            footprint = SimpleNamespace(
+                info=SimpleNamespace(name="DifferentFootprint"),
+                model_3d=SimpleNamespace(name="DifferentModel"),
+            )
+            model = SimpleNamespace(name="DifferentModel")
+            api = Mock()
+            api.get_cad_data_of_component.return_value = object()
+            model_exporter = SimpleNamespace(output=model, output_step=b"step")
+
+            def export_models(output_dir: str, overwrite: bool) -> bool:
+                Path(output_dir).mkdir(parents=True, exist_ok=True)
+                Path(output_dir, f"{model.name}.wrl").write_text("wrl")
+                Path(output_dir, f"{model.name}.step").write_bytes(model_exporter.output_step)
+                return True
+
+            model_exporter.export = Mock(side_effect=export_models)
+            footprint_exporter = Mock()
+
+            def export_footprint(footprint_full_path: str, model_3d_path: str) -> None:
+                Path(footprint_full_path).write_text(
+                    f'(footprint "{footprint.info.name}" '
+                    f'(model "{model_3d_path}/{footprint.model_3d.name}.wrl"))'
+                )
+
+            footprint_exporter.export.side_effect = export_footprint
+            with patch("easyeda2kicad.easyeda.easyeda_api.EasyedaApi", return_value=api), \
+                 patch("easyeda2kicad.easyeda.easyeda_importer.EasyedaSymbolImporter") as symbol_importer, \
+                 patch("easyeda2kicad.easyeda.easyeda_importer.EasyedaFootprintImporter") as footprint_importer, \
+                 patch("easyeda2kicad.easyeda.easyeda_importer.Easyeda3dModelImporter") as model_importer, \
+                 patch("easyeda2kicad.kicad.export_kicad_symbol.ExporterSymbolKicad") as symbol_exporter, \
+                 patch("easyeda2kicad.kicad.export_kicad_footprint.ExporterFootprintKicad", return_value=footprint_exporter), \
+                 patch("easyeda2kicad.kicad.export_kicad_3d_model.Exporter3dModelKicad", return_value=model_exporter), \
+                 patch.object(collector, "_normalize_symbol_library_file"):
+                symbol_importer.return_value.get_symbol.return_value = symbol
+                footprint_importer.return_value.get_footprint.return_value = footprint
+                model_importer.return_value.output = model
+
+                items = collector.import_easyeda_component("C1234", library_root)
+
+            footprint_path = library_root / collector.DEFAULT_FOOTPRINT_LIBRARY_NAME / "CanonicalPart.kicad_mod"
+            model_dir = library_root / "3dmodels"
+            self.assertTrue(footprint_path.is_file())
+            self.assertTrue((model_dir / "CanonicalPart.wrl").is_file())
+            self.assertEqual(b"step", (model_dir / "CanonicalPart.step").read_bytes())
+            self.assertIn("CanonicalPart", footprint_path.read_text())
+            self.assertIn(f"{model_dir.as_posix()}/CanonicalPart.wrl", footprint_path.read_text())
+            self.assertEqual({"CanonicalPart.wrl", "CanonicalPart.step"},
+                             {item.destination.name for item in items if item.kind == "3d_model"})
+            symbol_exporter.assert_called_once()
+            self.assertEqual("CanonicalPart", symbol_exporter.call_args.kwargs["symbol"].info.package)
+
     def test_install_zip_sorts_kicad_assets(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
