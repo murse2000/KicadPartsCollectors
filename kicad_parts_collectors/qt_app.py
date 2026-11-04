@@ -211,6 +211,7 @@ class KicadPartsCollectorQtApp(QMainWindow):
         library_menu = self.menuBar().addMenu("라이브러리")
         library_menu.addAction("라이브러리 위치 선택", self.choose_library)
         library_menu.addAction("라이브러리 상태 새로고침", self.refresh_library)
+        library_menu.addAction("프로젝트 부품 목록 점검", self.inspect_project_parts)
         library_menu.addAction("선택 항목 삭제", self.delete_selected_entry)
 
         watch_menu = self.menuBar().addMenu("감시")
@@ -578,6 +579,10 @@ class KicadPartsCollectorQtApp(QMainWindow):
         buttons.addWidget(save_button)
         layout.addLayout(buttons)
         return panel
+
+    def inspect_project_parts(self) -> None:
+        from .project_parts_ui import show_qt
+        show_qt(self)
 
     def choose_zip(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "KiCad 파일이 들어있는 ZIP 선택", "", "ZIP 파일 (*.zip);;모든 파일 (*)")

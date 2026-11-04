@@ -471,6 +471,7 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         library_menu.add_command(label="라이브러리 상태 새로고침", command=self._refresh_library_view)
         library_menu.add_command(label="기존 속성 정리", command=self._normalize_library_properties)
         library_menu.add_command(label="누락 LCSC 자동 채우기", command=self._fill_missing_lcsc_properties)
+        library_menu.add_command(label="프로젝트 부품 목록 점검", command=self._inspect_project_parts)
         library_menu.add_command(label="선택 항목 삭제", command=self._delete_selected_library_entries)
         menu_bar.add_cascade(label="라이브러리", menu=library_menu)
 
@@ -1259,6 +1260,10 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         self.status.set(f"기존 속성 정리 완료: 변경된 심볼 {changed}개")
         messagebox.showinfo("완료", f"공통 속성이 보강된 심볼: {changed}개")
         self._refresh_library_view()
+
+    def _inspect_project_parts(self) -> None:
+        from .project_parts_ui import show_tk
+        show_tk(self)
 
     def _fill_missing_lcsc_properties(self) -> None:
         library_root = Path(self.library_root.get())
