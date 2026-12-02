@@ -61,18 +61,18 @@ INSTANCE_LOCK_FILE = None
 AVAILABLE_THEMES = ("flatly", "cosmo", "litera", "minty", "pulse", "darkly", "superhero", "cyborg", "solar")
 THEME_PALETTES = {
     "flatly": {
-        "page_bg": "#f4f7fb",
+        "page_bg": "#f3f5f5",
         "card_bg": "#ffffff",
-        "soft_bg": "#eef6ff",
-        "heading_bg": "#eef3fb",
-        "text": "#172033",
-        "muted": "#657084",
-        "field": "#273247",
-        "primary": "#2563eb",
-        "primary_active": "#1d4ed8",
-        "secondary": "#eef3fb",
-        "secondary_active": "#e2eaf6",
-        "selection": "#dbeafe",
+        "soft_bg": "#e8f4f2",
+        "heading_bg": "#e8edec",
+        "text": "#182527",
+        "muted": "#647572",
+        "field": "#364845",
+        "primary": "#087e78",
+        "primary_active": "#06645f",
+        "secondary": "#e9eeed",
+        "secondary_active": "#dce8e5",
+        "selection": "#cbe9e4",
         "entry_bg": "#ffffff",
     },
     "cosmo": {
@@ -331,6 +331,7 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         self.footprint_count = tk.StringVar(value="0")
         self.model_count = tk.StringVar(value="0")
         self.library_status = tk.StringVar(value="라이브러리 상태: -")
+        self.library_filter = tk.StringVar()
         self.selected_symbol = tk.StringVar(value="선택된 파츠 없음")
         self.detail_model = tk.StringVar()
         self.property_name = tk.StringVar()
@@ -427,9 +428,12 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         style.configure(".", font=default_font, background=page_bg, foreground=text)
         style.configure("TFrame", background=page_bg)
         style.configure("TLabel", background=page_bg, foreground=text)
-        style.configure("TButton", padding=(6, 3), width=0)
-        style.configure("TEntry", padding=(3, 2))
-        style.configure("TNotebook.Tab", padding=(8, 3))
+        style.configure("TButton", padding=(9, 5), width=0)
+        style.configure("TEntry", padding=(6, 4))
+        style.configure("TNotebook", background=card_bg, borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(12, 6), background=heading_bg, foreground=muted)
+        style.map("TNotebook.Tab", background=[("selected", card_bg), ("active", secondary_active)],
+                  foreground=[("selected", text)])
         style.configure("Title.TLabel", font=title_font, background=page_bg, foreground=text)
         style.configure("Muted.TLabel", background=page_bg, foreground=muted)
         style.configure("Card.TFrame", background=card_bg, relief=tk.FLAT)
@@ -437,11 +441,12 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         style.configure("Status.TFrame", background=heading_bg, relief=tk.FLAT, borderwidth=1)
         style.configure("Drop.TFrame", background=soft_bg, relief=tk.FLAT)
         style.configure("CardTitle.TLabel", font=bold_font, background=card_bg, foreground=muted)
+        style.configure("Section.TLabel", font=bold_font, background=card_bg, foreground=text)
         style.configure("Count.TLabel", font=count_font, background=card_bg, foreground=text)
         style.configure("Field.TLabel", font=bold_font, background=card_bg, foreground=field)
         style.configure("Toolbar.TLabel", font=small_bold_font, background=page_bg, foreground=muted)
         style.configure("Status.TLabel", font=small_font, background=heading_bg, foreground=muted)
-        style.configure("StatusCell.TLabel", font=small_font, background=heading_bg, foreground=text, relief=tk.SUNKEN, padding=(8, 2))
+        style.configure("StatusCell.TLabel", font=small_font, background=heading_bg, foreground=text, padding=(8, 3))
         style.configure("DropTitle.TLabel", font=drop_title_font, background=soft_bg, foreground=primary)
         style.configure("DropText.TLabel", background=soft_bg, foreground=muted)
         style.configure("TEntry", fieldbackground=entry_bg, foreground=text, bordercolor=heading_bg, lightcolor=heading_bg, darkcolor=heading_bg)
@@ -449,9 +454,13 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         style.map("Primary.TButton", background=[("active", primary_active), ("disabled", "#64748b")])
         style.configure("Secondary.TButton", foreground=text, background=secondary)
         style.map("Secondary.TButton", background=[("active", secondary_active), ("disabled", secondary)])
-        style.configure("Treeview", rowheight=22, fieldbackground=card_bg, background=card_bg, foreground=text)
-        style.configure("Treeview.Heading", font=bold_font, background=heading_bg, foreground=field)
+        style.configure("Tool.TButton", font=bold_font, foreground=field, background=secondary, padding=(8, 4), relief=tk.FLAT)
+        style.map("Tool.TButton", background=[("active", secondary_active), ("disabled", secondary)])
+        style.configure("Treeview", rowheight=25, fieldbackground=card_bg, background=card_bg, foreground=text, borderwidth=0)
+        style.configure("Treeview.Heading", font=bold_font, background=heading_bg, foreground=field, padding=(6, 5), relief=tk.FLAT)
         style.map("Treeview", background=[("selected", selection)], foreground=[("selected", text)])
+        if hasattr(self, "library_table"):
+            self.library_table.tag_configure("alternate", background=page_bg)
 
     def _build_menu(self) -> None:
         menu_bar = tk.Menu(self)
@@ -510,13 +519,13 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         self.config(menu=menu_bar)
 
     def _build_ui(self) -> None:
-        root = ttk.Frame(self, padding=(6, 4, 6, 0))
+        root = ttk.Frame(self, padding=(10, 8, 10, 0))
         self.root_frame = root
         root.pack(fill=tk.BOTH, expand=True)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
 
-        form = ttk.Frame(root, style="Toolbar.TFrame", padding=(2, 2))
+        form = ttk.Frame(root, style="Toolbar.TFrame", padding=(0, 0, 0, 5))
         form.grid(row=0, column=0, sticky="ew")
         form.columnconfigure(1, weight=1)
 
@@ -534,7 +543,7 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
 
         actions = ttk.Frame(form, style="Toolbar.TFrame")
         actions.grid(row=0, column=3, rowspan=2, sticky="nsew")
-        self.preview_button = ttk.Button(actions, text="미리보기", style="Secondary.TButton", command=self._preview)
+        self.preview_button = ttk.Button(actions, text="미리보기", style="Tool.TButton", command=self._preview)
         self.preview_button.pack(fill=tk.X, pady=2)
         self.install_button = ttk.Button(actions, text="라이브러리 추가", style="Primary.TButton", command=self._install)
         self.install_button.pack(fill=tk.X, pady=2)
@@ -542,14 +551,14 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         ttk.Label(form, text="LCSC/Mouser", style="Toolbar.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 6))
         self.easyeda_entry = ttk.Entry(form, textvariable=self.easyeda_query)
         self.easyeda_entry.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(0, 4), pady=2)
-        self.easyeda_button = ttk.Button(form, text="EasyEDA 가져오기", style="Secondary.TButton", command=self._import_easyeda)
+        self.easyeda_button = ttk.Button(form, text="EasyEDA 가져오기", style="Tool.TButton", command=self._import_easyeda)
         self.easyeda_button.grid(row=2, column=3, sticky="ew", pady=2)
 
         content = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
-        content.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
-        self.after_idle(lambda: content.sashpos(0, int(self.winfo_width() * 0.45)))
+        content.grid(row=1, column=0, sticky="nsew", pady=(6, 0))
+        self.after(150, lambda: content.sashpos(0, int(content.winfo_width() * 0.44)))
 
-        library_card = ttk.Frame(content, style="Card.TFrame", padding=4)
+        library_card = ttk.Frame(content, style="Card.TFrame", padding=(8, 8, 8, 6))
         library_card.rowconfigure(1, weight=1)
         library_card.columnconfigure(0, weight=1)
         content.add(library_card, weight=4)
@@ -557,12 +566,19 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         library_header = ttk.Frame(library_card, style="Card.TFrame")
         library_header.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         library_header.columnconfigure(0, weight=1)
-        library_header.columnconfigure(1, weight=0)
-        ttk.Label(library_header, textvariable=self.library_status, style="Muted.TLabel").grid(row=0, column=0, sticky="w")
-        self.refresh_button = ttk.Button(library_header, text="새로고침", style="Secondary.TButton", command=self._refresh_library_view)
-        self.refresh_button.grid(row=0, column=1, padx=(0, 6))
-        self.delete_button = ttk.Button(library_header, text="선택 삭제", style="Secondary.TButton", command=self._delete_selected_library_entries)
-        self.delete_button.grid(row=0, column=2)
+        ttk.Label(library_header, text="라이브러리", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(library_header, textvariable=self.library_status, style="CardTitle.TLabel").grid(row=1, column=0, sticky="w", pady=(2, 4))
+        self.refresh_button = ttk.Button(library_header, text="새로고침", style="Tool.TButton", command=self._refresh_library_view)
+        self.refresh_button.grid(row=0, column=1, rowspan=2, padx=(0, 4))
+        self.delete_button = ttk.Button(library_header, text="선택 삭제", style="Tool.TButton", command=self._delete_selected_library_entries)
+        self.delete_button.grid(row=0, column=2, rowspan=2)
+
+        search_row = ttk.Frame(library_card, style="Card.TFrame")
+        search_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 7))
+        search_row.columnconfigure(1, weight=1)
+        ttk.Label(search_row, text="검색", style="CardTitle.TLabel").grid(row=0, column=0, padx=(0, 7))
+        ttk.Entry(search_row, textvariable=self.library_filter).grid(row=0, column=1, sticky="ew")
+        self.library_filter.trace_add("write", self._filter_library_view)
 
         library_columns = ("symbol", "value", "footprint", "fp_ok", "model_ok")
         self.library_table = ttk.Treeview(library_card, columns=library_columns, show="headings")
@@ -576,15 +592,18 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         self.library_table.column("footprint", width=130, minwidth=50, anchor=tk.W)
         self.library_table.column("fp_ok", width=42, minwidth=42, anchor=tk.CENTER, stretch=False)
         self.library_table.column("model_ok", width=42, minwidth=42, anchor=tk.CENTER, stretch=False)
-        self.library_table.grid(row=1, column=0, sticky="nsew")
+        library_card.rowconfigure(1, weight=0)
+        library_card.rowconfigure(2, weight=1)
+        self.library_table.grid(row=2, column=0, sticky="nsew")
+        self.library_table.tag_configure("alternate", background=THEME_PALETTES.get(self.theme_name.get(), THEME_PALETTES["flatly"])["page_bg"])
         self.library_table.bind("<Configure>", self._schedule_library_column_fit)
         self.library_table.bind("<<TreeviewSelect>>", self._show_selected_library_entry)
         self.library_table.bind("<Double-1>", self._show_library_part_specs)
         library_scroll = ttk.Scrollbar(library_card, orient=tk.VERTICAL, command=self.library_table.yview)
-        library_scroll.grid(row=1, column=1, sticky="ns")
+        library_scroll.grid(row=2, column=1, sticky="ns")
         self.library_table.configure(yscrollcommand=library_scroll.set)
 
-        preview_card = ttk.Frame(content, style="Card.TFrame", padding=4)
+        preview_card = ttk.Frame(content, style="Card.TFrame", padding=(8, 8, 8, 6))
         preview_card.rowconfigure(0, weight=1)
         preview_card.columnconfigure(0, weight=1)
         content.add(preview_card, weight=3)
@@ -1054,22 +1073,32 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
             self._clear_entry_detail()
             return
 
-        self.library_table.delete(*self.library_table.get_children())
         self.library_entries = {entry.symbol: entry for entry in entries}
-        broken = 0
-        for entry in entries:
+        self._filter_library_view()
+
+    def _filter_library_view(self, *_args) -> None:
+        query = self.library_filter.get().strip().casefold()
+        entries = list(self.library_entries.values())
+        visible = [entry for entry in entries if not query or any(
+            query in value.casefold() for value in (entry.symbol, entry.value, entry.footprint))]
+        selected = self.library_table.selection()
+        self.library_table.delete(*self.library_table.get_children())
+        for index, entry in enumerate(visible):
             fp_status = "OK" if entry.footprint_ok else "누락"
             model_status = "OK" if entry.model_ok else "누락"
-            if not entry.footprint_ok or not entry.model_ok:
-                broken += 1
             self.library_table.insert(
                 "",
                 tk.END,
                 iid=entry.symbol,
                 values=(entry.symbol, entry.value, entry.footprint, fp_status, model_status),
+                tags=("alternate",) if index % 2 else (),
             )
-
-        self.library_status.set(f"{len(entries)}개 / 문제 {broken}개")
+        for symbol in selected:
+            if self.library_table.exists(symbol):
+                self.library_table.selection_add(symbol)
+        broken = sum(not entry.footprint_ok or not entry.model_ok for entry in entries)
+        count = f"{len(visible)}/{len(entries)}개" if query else f"{len(entries)}개"
+        self.library_status.set(f"{count} / 문제 {broken}개")
         self._schedule_library_column_fit()
 
     def _schedule_library_column_fit(self, _event=None) -> None:

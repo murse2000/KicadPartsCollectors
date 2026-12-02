@@ -997,25 +997,7 @@ def _replace_named_sexpr_head(text: str, head: str, value: str) -> str:
 
 
 def _replace_fp_text_value(text: str, value: str) -> str:
-    marker = "(fp_text value "
-    start = text.find(marker)
-    if start < 0:
-        return text
-
-    value_start = start + len(marker)
-    while value_start < len(text) and text[value_start].isspace():
-        value_start += 1
-
-    if value_start < len(text) and text[value_start] == '"':
-        value_start += 1
-        value_end = _quoted_value_end(text, value_start)
-        return text[:value_start] + _escape_symbol_value(value) + text[value_end:]
-
-    value_end = value_start
-    while value_end < len(text) and not text[value_end].isspace() and text[value_end] != ")":
-        value_end += 1
-
-    return text[:value_start] + value + text[value_end:]
+    return _replace_named_sexpr_head(text, "fp_text value", value)
 
 
 def _link_footprint_models(text: str, model_references: dict[str, str]) -> str:

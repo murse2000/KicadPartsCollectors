@@ -81,6 +81,11 @@ def release_preview(url):
 
 
 def open_preview(root, entry, parent):
+    url = preview_url(root, entry)
+    open_viewer(parent, url, entry.symbol, cleanup=lambda: release_preview(url))
+
+
+def open_viewer(parent, url, title, *, datasheet=False, cleanup=None):
     import ctypes
     from tkinter import messagebox
 
@@ -89,10 +94,11 @@ def open_preview(root, entry, parent):
     user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
     user32.GetAncestor.restype = ctypes.c_void_p
     owner = user32.GetAncestor(parent.winfo_id(), 2)
-    url = preview_url(root, entry)
     command = ([sys.executable] if getattr(sys, "frozen", False)
                else [sys.executable, "-m", "kicad_parts_collectors.preview_window"])
-    command += ["--part-preview", url, str(owner), entry.symbol]
+    command += ["--part-preview", url, str(owner), title]
+    if datasheet:
+        command.append("--datasheet")
     environment = os.environ.copy()
     environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     try:
@@ -100,7 +106,8 @@ def open_preview(root, entry, parent):
                                    cwd=str(Path(__file__).resolve().parent.parent),
                                    creationflags=subprocess.CREATE_NO_WINDOW)
     except OSError as exc:
-        release_preview(url)
+        if cleanup:
+            cleanup()
         messagebox.showerror("미리보기 실행 실패", str(exc), parent=parent)
         return
 
@@ -109,7 +116,8 @@ def open_preview(root, entry, parent):
         if result is None:
             parent.after(300, poll)
         else:
-            release_preview(url)
+            if cleanup:
+                cleanup()
             if result:
                 messagebox.showerror("미리보기 실행 실패", f"내장 뷰어가 종료되었습니다. (코드 {result})", parent=parent)
 

@@ -34,10 +34,33 @@ def search_parts(keyword: str, page: int = 1) -> dict:
     keyword = keyword.strip()
     if not keyword:
         raise ValueError("검색어를 입력하세요.")
+    if page < 1:
+        raise ValueError("페이지 번호는 1 이상이어야 합니다.")
+    # 마지막 페이지를 넘긴 요청은 서버가 total=0으로 답하므로 Basic 총수는 첫 페이지에서 읽는다.
+    basic = _search_group(keyword, 1, "base")
+    basic_count = basic["total"]
+    start = (page - 1) * PAGE_SIZE
+    rows = []
+    if start < basic_count:
+        rows = list((basic if page == 1 else _search_group(keyword, page, "base"))["results"])
+    offset = max(0, start - basic_count)
+    index, skip = divmod(offset, PAGE_SIZE)
+    extended = _search_group(keyword, index + 1, "expand")
+    count = extended["total"]
+    if index and not count:
+        count = _search_group(keyword, 1, "expand")["total"]
+    rows.extend(extended["results"][skip:skip + PAGE_SIZE - len(rows)])
+    if len(rows) < PAGE_SIZE and (index + 1) * PAGE_SIZE < count:
+        rows.extend(_search_group(keyword, index + 2, "expand")["results"][:PAGE_SIZE - len(rows)])
+    return {"results": rows, "total": basic_count + count}
+
+
+def _search_group(keyword, page, group):
     api = EasyedaApi(use_cache=False)
     request = urllib.request.Request(
         JLCPCB_SEARCH_API,
-        data=json.dumps({"keyword": keyword, "currentPage": page, "pageSize": PAGE_SIZE}).encode("utf-8"),
+        data=json.dumps({"keyword": keyword, "currentPage": page, "pageSize": PAGE_SIZE,
+                         "componentLibraryType": group}).encode("utf-8"),
         headers={**api.headers, "Content-Type": "application/json",
                  "Origin": "https://jlcpcb.com", "Referer": "https://jlcpcb.com/parts"},
     )

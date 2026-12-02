@@ -47,6 +47,9 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+if sys.platform == 'win32':
+    # Qt는 Windows 기본 ICU를 사용한다. PATH에서 수집한 동명의 DLL이 이를 가리지 않도록 한다.
+    a.binaries = [item for item in a.binaries if item[0].lower() != 'icuuc.dll']
 if sys.platform == 'darwin':
     # 부모 표의 접근성 객체를 삭제하지 않도록 수정한 Cocoa 플러그인을 포함한다.
     cocoa_plugin = Path('build/qt-cocoa/plugins/platforms/libqcocoa.dylib').resolve()

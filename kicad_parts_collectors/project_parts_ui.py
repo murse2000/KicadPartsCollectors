@@ -6,6 +6,11 @@ from .project_parts import scan_project
 COLUMNS = ("참조", "값", "풋프린트", "LCSC", "제조사", "데이터시트", "누락 항목")
 
 
+def _summary(rows):
+    missing = sum(row[-1] != "정상" for row in rows)
+    return f"부품 {len(rows)}개 / 누락 {missing}개"
+
+
 def _start(path):
     future = Future()
     def work():
@@ -49,7 +54,7 @@ def show_tk(parent):
             rows = future.result()
             for row in rows:
                 table.insert("", "end", values=row)
-            status.set(f"부품 {len(rows)}개 / 누락 {sum(row[-1] != '정상' for row in rows)}개")
+            status.set(_summary(rows))
         except Exception as exc:
             status.set("점검 실패")
             messagebox.showerror("프로젝트 점검 실패", str(exc), parent=dialog)
@@ -85,7 +90,7 @@ def show_qt(parent):
             for i, row in enumerate(rows):
                 for j, value in enumerate(row):
                     table.setItem(i, j, QTableWidgetItem(value))
-            status.setText(f"부품 {len(rows)}개 / 누락 {sum(row[-1] != '정상' for row in rows)}개")
+            status.setText(_summary(rows))
         except Exception as exc:
             status.setText("점검 실패")
             QMessageBox.critical(dialog, "프로젝트 점검 실패", str(exc))

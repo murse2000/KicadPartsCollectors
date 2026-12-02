@@ -7,3 +7,8 @@ build/
 incoming_zips/
 processed_zips/
 etc/
+/assets/jlc_api_key/
+/assets/app_id.txt
+/assets/jlc_sdk/
+/KiCadPartsCollector.exe
+/KiCadPartsCollector.kicad_sym

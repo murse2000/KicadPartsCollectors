@@ -72,6 +72,15 @@ def module_text(model_name: str) -> str:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_footprint_value_rename_preserves_quoted_and_unquoted_forms(self) -> None:
+        for source, expected in (
+            ('(fp_text value "Old Name" (at 0 0))', '(fp_text value "New Name" (at 0 0))'),
+            ('(fp_text value Old (at 0 0))', '(fp_text value New (at 0 0))'),
+        ):
+            with self.subTest(source=source):
+                name = "New Name" if '"' in source else "New"
+                self.assertEqual(expected, collector._replace_fp_text_value(source, name))
+
     def test_easyeda_assets_use_symbol_name_for_footprint_and_models(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             library_root = Path(temp_dir) / "library"

@@ -1,4 +1,5 @@
 import sys
+import time
 import unittest
 from concurrent.futures import Future
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ class TkPartsTests(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.on_import = Mock()
+        self.thumbnail = self.enterContext(patch("kicad_parts_collectors.tk_parts.part_thumbnail", return_value=None))
         self.panel = PartsPanel(self.root, self.on_import)
 
     def populate(self):
@@ -31,6 +33,22 @@ class TkPartsTests(unittest.TestCase):
         self.assertEqual(str(self.panel.next["state"]), "normal")
         self.assertEqual(str(self.panel.previous["state"]), "disabled")
 
+    def test_thumbnail_in_own_row_and_old_page_ignored(self):
+        from PIL import Image
+        stale = Future()
+        stale.set_running_or_notify_cancel()
+        self.panel.pending_photos["0"] = stale
+        self.panel.cancel_photos()
+        self.thumbnail.return_value = Image.new("RGB", (32, 32))
+        self.populate()
+        stale.set_result(None)
+        until = time.monotonic() + 2
+        while self.panel.pending_photos and time.monotonic() < until:
+            self.root.update()
+            time.sleep(.01)
+        self.assertTrue(self.panel.table.item("0", "image"))
+        self.assertIn("C2557", self.panel.photo_cache)
+
     def test_search_error_restores_controls(self):
         self.panel.future = Future()
         self.panel.future.set_exception(ValueError("network error"))
@@ -42,6 +60,18 @@ class TkPartsTests(unittest.TestCase):
     @patch("kicad_parts_collectors.tk_parts.show_specs")
     def test_double_click_only_shows_specs_and_button_imports(self, specs):
         self.populate()
+        self.panel.table.selection_set("0")
+        detail = {"componentCode": "C2557", "stockCount": 0, "parameters": [
+            {"parameterName": "Voltage", "parameterValue": "60V"}],
+            "datasheetUrl": "https://example.com/doc.pdf"}
+        with patch("kicad_parts_collectors.tk_parts.component_detail", return_value=detail) as lookup:
+            until = time.monotonic() + 3
+            while self.panel.detail is None and time.monotonic() < until:
+                self.root.update()
+                time.sleep(0.01)
+            lookup.assert_called_once_with("C2557")
+        self.assertIn("재고 0개", self.panel.detail_status.get())
+        self.assertEqual(str(self.panel.pdf_button["state"]), "normal")
         with patch.object(self.panel.table, "identify_row", return_value="0"):
             self.panel.details(SimpleNamespace(y=10))
         self.assertIn(("Voltage", "60V"), specs.call_args.args[2])
