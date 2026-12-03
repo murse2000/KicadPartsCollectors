@@ -30,7 +30,7 @@ from .collector import (
     WatchFolders,
 )
 from .settings import AppSettings, load_settings, save_settings
-from .updater import UpdateError, download_release_asset, fetch_latest_release, install_downloaded_update, is_newer_version
+from .updater import UpdateError, download_progress_text, download_release_asset, fetch_latest_release, install_downloaded_update, is_newer_version
 from .version import APP_VERSION
 
 try:
@@ -346,6 +346,7 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         self.tray_icon = None
         self.tray_hidden = False
         self.quitting = False
+        self.update_busy = False
         self.library_resize_job = None
         self.lcsc_progress_window = None
 
@@ -888,6 +889,9 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         messagebox.showinfo("버전 정보", f"KiCad Parts Collector\n현재 버전: {APP_VERSION}")
 
     def _check_for_update(self) -> None:
+        if self.update_busy:
+            return
+        self.update_busy = True
         self.status.set("업데이트 확인 중입니다.")
         thread = threading.Thread(target=self._check_for_update_job, daemon=True)
         thread.start()
@@ -896,13 +900,14 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
         try:
             release = fetch_latest_release()
         except UpdateError as exc:
-            self.after(0, self._show_error, exc)
+            self.after(0, self._update_failed, exc)
             return
 
         self.after(0, self._handle_update_release, release)
 
     def _handle_update_release(self, release) -> None:
         if not is_newer_version(release.version, APP_VERSION):
+            self.update_busy = False
             self.status.set("최신 버전입니다.")
             messagebox.showinfo("업데이트 확인", f"현재 최신 버전입니다.\n현재 버전: {APP_VERSION}")
             return
@@ -915,6 +920,7 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
             message += f"\n\n{notes}"
         message += "\n\n다운로드하고 설치할까요?"
         if not messagebox.askyesno("업데이트 확인", message):
+            self.update_busy = False
             self.status.set("업데이트 취소")
             return
 
@@ -924,29 +930,40 @@ class KicadPartsCollectorApp(tb.Window if tb else tk.Tk):
 
     def _download_update_job(self, release) -> None:
         try:
-            downloaded_exe = download_release_asset(release.asset)
+            downloaded_exe = download_release_asset(
+                release.asset, lambda received, total: self.after(0, self.status.set, download_progress_text(received, total))
+            )
         except UpdateError as exc:
-            self.after(0, self._show_error, exc)
+            self.after(0, self._update_failed, exc)
             return
 
         self.after(0, self._install_update, downloaded_exe)
 
+    def _update_failed(self, error: UpdateError) -> None:
+        self.update_busy = False
+        self.status.set("업데이트 실패")
+        messagebox.showerror("업데이트 실패", str(error))
+
     def _install_update(self, downloaded_exe: Path) -> None:
+        self.status.set("업데이트 다운로드 및 검증 완료")
         if not getattr(sys, "frozen", False):
+            self.update_busy = False
             self.status.set("업데이트 다운로드 완료")
             messagebox.showinfo("업데이트 다운로드 완료", f"개발 실행 중에는 자동 교체를 건너뜁니다.\n다운로드 위치: {downloaded_exe}")
             return
 
         install_message = "업데이트 설치 파일을 열고 앱을 종료할까요?" if sys.platform == "darwin" else "업데이트 설치를 위해 앱을 종료하고 다시 시작할까요?"
         if not messagebox.askyesno("업데이트 설치", install_message):
+            self.update_busy = False
             self.status.set("업데이트 설치 대기")
             return
 
         try:
+            self.status.set("업데이트 설치 준비 중…")
+            self.update_idletasks()
             install_downloaded_update(downloaded_exe, Path(sys.executable))
         except UpdateError as exc:
-            messagebox.showerror("업데이트 실패", str(exc))
-            self.status.set("업데이트 실패")
+            self._update_failed(exc)
             return
 
         self._quit_app()

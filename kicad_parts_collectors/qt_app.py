@@ -47,7 +47,7 @@ from .collector import (
 from .settings import AppSettings, load_settings, save_settings
 from .preview_window import PreviewWindow
 from .parts_search import PAGE_SIZE, search_parts, library_specs, part_specs
-from .updater import UpdateError, download_release_asset, fetch_latest_release, install_downloaded_update, is_newer_version
+from .updater import UpdateError, download_progress_text, download_release_asset, fetch_latest_release, install_downloaded_update, is_newer_version
 from .version import APP_VERSION
 
 
@@ -140,6 +140,7 @@ def _resource_path(relative_path: str) -> Path:
 
 class KicadPartsCollectorQtApp(QMainWindow):
     update_error = Signal(str)
+    update_status = Signal(str)
     update_release_ready = Signal(object)
     update_download_ready = Signal(Path)
     parts_search_ready = Signal(object)
@@ -180,7 +181,9 @@ class KicadPartsCollectorQtApp(QMainWindow):
         self.incoming_edit = QLineEdit(self._watch_folder_text(self.settings.incoming_folder, default_watch_folders.incoming))
         self.processed_edit = QLineEdit(self._watch_folder_text(self.settings.processed_folder, default_watch_folders.processed))
         self.autostart_action: QAction | None = None
-        self.update_error.connect(lambda message: self._error("업데이트 실패", message))
+        self.update_busy = False
+        self.update_error.connect(self._update_failed)
+        self.update_status.connect(self._show_update_status)
         self.update_release_ready.connect(self._handle_update_release)
         self.update_download_ready.connect(self._install_update)
         self.parts_search_ready.connect(self._finish_parts_search)
@@ -867,6 +870,9 @@ class KicadPartsCollectorQtApp(QMainWindow):
         QMessageBox.information(self, "버전 정보", f"KiCad Parts Collector\n현재 버전: {APP_VERSION}")
 
     def check_for_update(self) -> None:
+        if self.update_busy:
+            return
+        self.update_busy = True
         self.statusBar().showMessage("업데이트 확인 중입니다.")
         threading.Thread(target=self._check_for_update_job, daemon=True).start()
 
@@ -881,6 +887,7 @@ class KicadPartsCollectorQtApp(QMainWindow):
 
     def _handle_update_release(self, release) -> None:
         if not is_newer_version(release.version, APP_VERSION):
+            self.update_busy = False
             self.statusBar().showMessage("최신 버전입니다.")
             QMessageBox.information(self, "업데이트 확인", f"현재 최신 버전입니다.\n현재 버전: {APP_VERSION}")
             return
@@ -893,6 +900,7 @@ class KicadPartsCollectorQtApp(QMainWindow):
             message += f"\n\n{notes}"
         message += "\n\n다운로드하고 설치할까요?"
         if QMessageBox.question(self, "업데이트 확인", message) != QMessageBox.Yes:
+            self.update_busy = False
             self.statusBar().showMessage("업데이트 취소")
             return
 
@@ -901,29 +909,42 @@ class KicadPartsCollectorQtApp(QMainWindow):
 
     def _download_update_job(self, release) -> None:
         try:
-            downloaded_asset = download_release_asset(release.asset)
+            downloaded_asset = download_release_asset(
+                release.asset, lambda received, total: self.update_status.emit(download_progress_text(received, total))
+            )
         except UpdateError as exc:
             self.update_error.emit(str(exc))
             return
 
         self.update_download_ready.emit(downloaded_asset)
 
+    def _show_update_status(self, text: str) -> None:
+        self.statusBar().showMessage(text)
+
+    def _update_failed(self, message: str) -> None:
+        self.update_busy = False
+        self._error("업데이트 실패", message)
+
     def _install_update(self, downloaded_asset: Path) -> None:
+        self.statusBar().showMessage("업데이트 다운로드 및 검증 완료")
         if not getattr(sys, "frozen", False):
+            self.update_busy = False
             self.statusBar().showMessage("업데이트 다운로드 완료")
             QMessageBox.information(self, "업데이트 다운로드 완료", f"개발 실행 중에는 자동 교체를 건너뜁니다.\n다운로드 위치: {downloaded_asset}")
             return
 
         install_message = "업데이트 설치 파일을 열고 앱을 종료할까요?" if sys.platform == "darwin" else "업데이트 설치를 위해 앱을 종료하고 다시 시작할까요?"
         if QMessageBox.question(self, "업데이트 설치", install_message) != QMessageBox.Yes:
+            self.update_busy = False
             self.statusBar().showMessage("업데이트 설치 대기")
             return
 
         try:
+            self.statusBar().showMessage("업데이트 설치 준비 중…")
+            self.statusBar().repaint()
             install_downloaded_update(downloaded_asset, Path(sys.executable))
         except UpdateError as exc:
-            self._error("업데이트 실패", str(exc))
-            self.statusBar().showMessage("업데이트 실패")
+            self._update_failed(str(exc))
             return
 
         QApplication.quit()
